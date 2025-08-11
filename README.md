@@ -17,7 +17,7 @@ A Node.js backend service that provides a chatbot API powered by Google's Gemini
 
 ## Prerequisites
 
-- Node.js (v14 or higher)
+- Node.js (v20 or higher)
 - Google API Key for Gemini AI
 - Google Custom Search API Key (for web search functionality)
 
