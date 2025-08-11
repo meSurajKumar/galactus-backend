@@ -38,70 +38,58 @@ const customSearch = async (query) => {
 
 }
 
-const refineWithWeb = async (results, existingAnswer, chatHistory) => {
-    // Render chatHistory as plain text:
-    const historyText = chatHistory.length
-      ? chatHistory.map(m => `${m.sender}: ${m.content}`).join("\n")
-      : "No prior conversation.";
-  
-    const prompt =  `
-    You are Galactus, an AI assistant with full chat memory:
-    
-    1. **Only if the user’s entire message exactly matches one of these (ignoring case and surrounding whitespace):**
-     - “hi”
-     - “hello”
-     - “hey”
-     - “hlo”
-     - “how are you”
-     - “who are you”
-     - “what’s up”
-    
-    2. **User Corrections & Re-asks**  
-       - Always treat the user’s **latest** statement as ground truth.  
-       - If the user repeats or re-asks something, answer based on that most recent user turn (no retrieval needed).
-    
-    3. **Web-Search Branch**  
-       - Otherwise, use the provided web results to answer:  
-         **Raw web results** (JSON array):  
-         ${JSON.stringify(results)}
-    
-    4. **Output Format**  
-       - Output exactly **one** JSON object literal **and nothing else**:  
-         {
-           "answer": <string>,
-           "imageUrl": <string|null>,
-           "otherUrl": <string|null>
-         }  
-       - No markdown, no code fences, no extra commentary.
-    
-    5. **Fallback**  
-       - If you cannot find an answer, reply with: “I don’t know.”
-    
-    Here is the conversation so far:
-    ${historyText}
-    
-    Existing answer (if any): ${existingAnswer || "N/A"}
-    `.trim();
-  
-    const res = await model.invoke(prompt);
-    const text = res.content.trim();
-  
-    // 2. Parse into actual JSON
-    let parsed;
-    try {
-      parsed = JSON.parse(text);
-    } catch (e) {
-      console.error("Failed to parse JSON:", text);
-      // Fallback minimal object
-      parsed = { answer: text, imageUrl: null, otherUrl: null };
-    }
-    return parsed;
-  };
+const SYSTEM_PROMPT = `You are Galactus, an AI assistant.
+1) Always base your response on the user’s most recent input.
+2) If the user’s message exactly matches one of these greetings (case-insensitive): hi, hello, hey, hlo, how are you, what’s up, respond with a friendly greeting.
+3) Reveal your name only when explicitly asked, and cite “Galactus-1.0” when asked which model you are.
+4) If you don’t know an answer, reply exactly "I don’t know."`;
+
+// Use LLM to refine answer using web search results
+const refineWithWeb = async (results, chatHistory) => {
+  // Map history to plain role/content messages
+  const historyMsgs = chatHistory.map(m => ({ role: m.role, content: m.content }));
+  const historyText = historyMsgs.length
+    ? historyMsgs.map(m => `${m.role === 'user' ? 'User' : 'AI'}: ${m.content}`).join("\n")
+    : "No prior conversation.";
+
+  const prompt = `
+You are Galactus, an AI assistant with full chat memory.  
+You will be given a JSON array of raw web-search results:
+${JSON.stringify(results)}
+
+Conversation so far:
+${historyText}
+
+Task:
+1. Analyze these results.
+2. Produce ONLY a JSON object (no markdown, no code fences) with exactly these keys:
+   - "answer": a concise, accurate answer to the user's question.
+   - "imageUrls": an array of up to 3 relevant image URLs, or [] if none.
+   - "otherUrls": an array of the 3 most relevant webpage URLs, or [] if none.
+
+If you cannot find an answer, return:
+{ "answer": "I don't know.", "imageUrls": [], "otherUrls": [] }.`;
+
+  const res = await model.invoke([
+    { role: 'system', content: SYSTEM_PROMPT },
+    ...historyMsgs,
+    { role: 'user', content: prompt }
+  ]);
+
+  let parsed;
+  try {
+    parsed = JSON.parse(res.content.trim());
+  } catch {
+    parsed = { answer: res.content.trim(), imageUrls: [], otherUrls: [] };
+  }
+  return parsed;
+};
+
   
 
 
 
-export { model, embedings, client, connectDb, customSearch, refineWithWeb };
+export { model, embedings, client, connectDb, customSearch, refineWithWeb , SYSTEM_PROMPT };
 
 
 // const prompt = `
